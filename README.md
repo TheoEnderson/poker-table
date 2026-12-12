@@ -1,30 +1,30 @@
 # Poker Table
 
-[![Release](https://img.shields.io/github/v/release/TheoEnderson/poker-table?color=blue&label=Release)](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.1)
+[![Release](https://img.shields.io/github/v/release/TheoEnderson/poker-table?color=blue&label=Release)](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.2)
 [![License: MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-green.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(arm64--v8a)-3DDC84?logo=android&logoColor=white)](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.1)
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20(arm64--v8a)-3DDC84?logo=android&logoColor=white)](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.2)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 Aplicativo offline para partidas presenciais de Texas Hold'em na mesma rede local (Wi-Fi ou Ponto de Acesso / Hotspot), sem internet externa, contas ou servidores em nuvem.
 
 O **Poker Table** suporta dois modos de partida no mesmo ambiente local:
 
-- **Cartas físicas**: controle autoritativo de fichas, posições, blinds, pré-ações dinâmicas (`Call <valor>`) e avanço automático de streets (**Pré-flop → Flop → Turn → River → Showdown**), mantendo o baralho real na mesa.
+- **Cartas físicas**: controle autoritativo de fichas, posições, blinds, pré-ações dinâmicas (`Call <valor>`), avanço automático de streets (**Pré-flop → Flop → Turn → River → Showdown**) e aviso de mudança de etapa com botão **`OK, cartas na mesa`** exclusivo para o 1º jogador a agir no Flop, Turn e River antes da aposta, mantendo o baralho real na mesa.
 - **Cartas virtuais**: baralho embaralhado criptograficamente no servidor (`node:crypto`), cartas fechadas exibidas diretamente no próprio assento do jogador com botão de privacidade (ocultar/mostrar), indicador em tempo real da melhor combinação formada do pré-flop ao river e liquidação automática de showdown (incluindo *side pots* e *split pots*).
 
 ---
 
 > ### Download da Versão Oficial (Android)
 >
-> A versão **v0.4.1** traz um aplicativo Android independente com servidor Node.js e banco SQLite embutidos, sem depender de computador ou Termux.
+> A versão **v0.4.2** traz um aplicativo Android independente com servidor Node.js e banco SQLite embutidos, sem depender de computador ou Termux.
 >
-> - **Download do APK**: [PokerTable-v0.4.1-android-arm64.apk](https://github.com/TheoEnderson/poker-table/releases/download/v0.4.1/PokerTable-v0.4.1-android-arm64.apk)
-> - **Notas da Release**: [GitHub Release v0.4.1](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.1)
+> - **Download do APK**: [PokerTable-v0.4.2-android-arm64.apk](https://github.com/TheoEnderson/poker-table/releases/download/v0.4.2/PokerTable-v0.4.2-android-arm64.apk)
+> - **Notas da Release**: [GitHub Release v0.4.2](https://github.com/TheoEnderson/poker-table/releases/tag/v0.4.2)
 > - **Arquitetura**: ARM de 64 bits (`arm64-v8a`) — compatível com a imensa maioria dos smartphones modernos
 > - **Requisito Mínimo**: Android 8.0 ou superior (API 26+)
 > - **Homologação em Dispositivo Real**: Validado fisicamente no Xiaomi Redmi Note 11 (Android 13)
-> - **Checksum SHA-256**: `a21eadf6baf27d2615bcc9858c70616286227e11da22ed1e04543436d572f0f8`
+> - **Checksum SHA-256**: `06966d2a7b0c5756bd2c5d6e176cbb4b7ec8ff77c3aefeb16e33f683d784308e`
 
 ---
 
@@ -45,14 +45,15 @@ O **Poker Table** adapta o fluxo da mesa presencial sem depender da internet:
 
 - **Mesa Presencial com Suporte a 2–10 Jogadores**: Capacidade configurável entre 2 e 10 participantes na criação da sala (padrão de 6 assentos no feltro virtual), com visualização em tempo real das posições, apostas no feltro e ficha gráfica por valor.
 - **Cartas Físicas ou Cartas Virtuais**: Escolha ao criar a sala (e alterável ao reiniciar a partida). No modo virtual, o servidor embaralha via `node:crypto`, exibe as cartas fechadas diretamente no assento do jogador com botão de privacidade (ocultar/mostrar no assento ou no painel inferior), mostra ao vivo a melhor combinação formada (pré-flop ao river) e liquida automaticamente o showdown.
-- **Avanço Automático de Streets**: Ao equalizar ou encerrar cada rodada de apostas, o sistema transita automaticamente por **Pré-flop → Flop → Turn → River → Showdown** (ou direto para o *Showdown* em runouts de all-in sem ações restantes), tanto no modo físico quanto no virtual.
+- **Avanço Automático de Streets e Confirmação Física de Etapa**: Ao equalizar ou encerrar cada rodada de apostas, o sistema transita automaticamente por **Pré-flop → Flop → Turn → River → Showdown** (ou direto para o *Showdown* em runouts de all-in sem ações restantes). No modo físico, o primeiro jogador a agir no Flop, Turn ou River recebe um aviso para confirmar em **`OK, cartas na mesa`** antes de apostar.
 - **Controle de Blinds Fixos ou Progressivos**: Rotação automática do botão de Dealer, Small Blind e Big Blind a cada mão, com suporte a blinds fixos ou progressivos (por mãos ou por tempo, incluindo presets e timer sincronizado pelo servidor).
 - **Ações Completas e Pré-Ações Dinâmicas**: Controles autoritativos para *Fold*, *Check*, *Call*, *Raise* (seletor numérico, slider e atalhos táticos) e *All-in* com confirmação de segurança, além de pré-ações antes da vez (*Check*, *Check/Fold*, *Fold* e *Call `<valor>`* atualizado dinamicamente conforme o valor a cobrir).
+- **Distribuição e Ajuste de Fichas pelo Anfitrião**: Permite ao anfitrião adicionar fichas (`+X`), definir saldo exato (`=X`), desfazer ajustes ou reativar jogadores zerados sem reiniciar os stacks da mesa (agendado para a próxima mão durante uma mão ativa, ou imediato entre mãos).
 - **Potes Paralelos e Divisão de Pote**: Cálculo exato de múltiplos *side pots* em situações de all-in e divisão automática ou assistida em empates (*split pot*) no Showdown.
 - **Edição de Configurações ao Reiniciar a Partida**: O anfitrião pode alterar stack inicial, estrutura/valores de blinds e modo de cartas (`physical` ou `virtual`) ao reiniciar a partida na mesma sala, preservando o código e os jogadores conectados.
 - **Encerramento por Desistência**: Vitória declarada e creditada de imediato quando todos os adversários dão fold.
 - **Persistência Transacional (SQLite)**: Estado gravado a cada comando no banco SQLite local. Se o aplicativo for fechado ou o aparelho reiniciar, o estado da partida, as fichas e a recuperação temporal são restaurados sem perdas.
-- **Entrada Rápida por QR Code Offline e Entrada Tardia**: O anfitrião exibe um QR Code gerado localmente pelo navegador (em Canvas), permitindo entrada em segundos; jogadores podem entrar em andamento (*late entry*) aguardando a próxima mão.
+- **QR Code Offline e Entrada Tardia Durante a Partida**: O anfitrião e os jogadores acessam o QR Code e link de convite a qualquer momento (inclusive com a partida em andamento pelo botão **`QR / Convite`** ou no painel da mesa); novos jogadores escolhem um assento livre e entram na próxima mão sem reiniciar as fichas da sala.
 - **Dois Modos de Hospedagem**: Pode ser executado diretamente no celular Android (como anfitrião autônomo) ou em qualquer computador pessoal (Ubuntu Linux, macOS ou Windows).
 
 ---
@@ -132,7 +133,7 @@ Existe uma diferença fundamental entre *operar offline* e *comunicação entre 
 | **Frontend Web** | React 19, TypeScript, Vite, Tailwind CSS, Lucide Icons, QRCode Canvas offline |
 | **Motor de Poker** | TypeScript puro e isolado (`packages/engine`), determinístico, com alta cobertura de testes unitários |
 | **Contratos & Protocolo** | Zod (validação de schemas em runtime) e tipagem TypeScript compartilhada (`packages/protocol`) |
-| **Testes & Qualidade** | Vitest (633 testes unitários e de integração), Playwright (51 testes E2E em viewports de 320px a 1280px), ESLint 9 |
+| **Testes & Qualidade** | Vitest (637 testes unitários e de integração), Playwright (53 testes E2E em viewports de 320px a 1280px), ESLint 9 |
 
 ---
 
@@ -180,13 +181,13 @@ npm run build
 # 3. Executar o servidor em modo de desenvolvimento (com recarga automática)
 npm run dev
 
-# 4. Executar os testes unitários e de integração (633 testes com Vitest)
+# 4. Executar os testes unitários e de integração (637 testes com Vitest)
 npm test
 
 # 5. Executar a verificação completa do projeto (Lint + Testes + Build)
 npm run check
 
-# 6. Executar testes ponta a ponta (E2E) no navegador (51 testes Playwright em 320px–1280px)
+# 6. Executar testes ponta a ponta (E2E) no navegador (53 testes Playwright em 320px–1280px)
 npm run test:e2e
 ```
 
