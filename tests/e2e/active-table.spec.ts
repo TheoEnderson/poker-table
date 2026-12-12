@@ -891,14 +891,18 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.locator('.host-street-controls')).toHaveCount(0);
       await expect(page2.locator('.host-street-controls')).toHaveCount(0);
 
-      // Heads-up postflop: Fernanda (BB) acts first -> checks (nobody bet yet -> button is "Apostar")
+      // Heads-up postflop: Fernanda (BB) acts first -> acknowledges Flop notice then checks
       await expect(page2.getByText('Sua vez', { exact: true })).toBeVisible();
+      await expect(page2.getByTestId('street-change-notice')).toBeVisible();
+      await expect(page.getByTestId('street-change-notice')).toHaveCount(0);
+      await page2.getByTestId('ack-street-change-btn').click();
       await expect(page2.locator('.action-btn-check')).toHaveText('Passar (Check)');
       await expect(page2.locator('.action-btn-raise')).toHaveText('Apostar');
       await page2.locator('.action-btn-check').click();
 
-      // Bruno (SB) acts -> checks -> auto-advances directly to Turn
+      // Bruno (SB) acts -> checks (2nd actor on Flop has no street notice) -> auto-advances directly to Turn
       await expect(page.getByText('Sua vez', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('street-change-notice')).toHaveCount(0);
       await expect(page.locator('.action-btn-check')).toHaveText('Passar (Check)');
       await page.locator('.action-btn-check').click();
 
@@ -906,7 +910,8 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
       await expect(page2.getByText('TURN', { exact: true })).toBeVisible();
 
-      // Fernanda checks, Bruno checks -> auto-advances directly to River
+      // Fernanda acknowledges Turn notice and checks, Bruno checks -> auto-advances directly to River
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
@@ -914,7 +919,8 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
       await expect(page2.getByText('RIVER', { exact: true })).toBeVisible();
 
-      // Fernanda checks, Bruno checks -> auto-advances directly to Showdown
+      // Fernanda acknowledges River notice and checks, Bruno checks -> auto-advances directly to Showdown
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
@@ -1146,6 +1152,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
 
       // Flop: Bob checks, Alice checks -> auto Turn
       await expect(page2.getByText('Sua vez', { exact: true })).toBeVisible();
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('Sua vez', { exact: true })).toBeVisible();
       await page.locator('.action-btn-check').click();
@@ -1154,6 +1161,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
 
       // Turn: Bob checks, Alice checks -> auto River
       await expect(page2.getByText('Sua vez', { exact: true })).toBeVisible();
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('Sua vez', { exact: true })).toBeVisible();
       await page.locator('.action-btn-check').click();
@@ -1162,6 +1170,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
 
       // River: Bob checks, Alice checks -> auto Showdown
       await expect(page2.getByText('Sua vez', { exact: true })).toBeVisible();
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('Sua vez', { exact: true })).toBeVisible();
       await page.locator('.action-btn-check').click();
@@ -1371,17 +1380,20 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
 
       await expect(page.getByText('FLOP', { exact: true })).toBeVisible();
 
-      // On Flop: nobody has bet yet -> button is "Apostar" and check is "Passar (Check)"
+      // On Flop: 1st actor acknowledges street change; nobody has bet yet -> button is "Apostar" and check is "Passar (Check)"
+      await page2.getByTestId('ack-street-change-btn').click();
       await expect(page2.locator('.action-btn-check')).toHaveText('Passar (Check)');
       await expect(page2.locator('.action-btn-raise')).toHaveText('Apostar');
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
@@ -1642,16 +1654,19 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('FLOP', { exact: true })).toBeVisible();
 
       // Daniela checks, Eduardo checks -> auto Turn
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page3.locator('.action-btn-check').click();
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
 
       // Daniela checks, Eduardo checks -> auto River
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page3.locator('.action-btn-check').click();
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
 
       // Daniela checks, Eduardo checks -> auto Showdown
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page3.locator('.action-btn-check').click();
       await expect(page.getByText('SHOWDOWN', { exact: true })).toBeVisible();
@@ -1695,16 +1710,19 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('FLOP', { exact: true })).toBeVisible();
 
       // Flop: Eduardo is all-in, so action is between Carlos and Daniela -> auto Turn
+      await page.getByTestId('ack-street-change-btn').click();
       await page.locator('.action-btn-check').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
 
       // Turn: -> auto River
+      await page.getByTestId('ack-street-change-btn').click();
       await page.locator('.action-btn-check').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
 
       // River: -> auto Showdown
+      await page.getByTestId('ack-street-change-btn').click();
       await page.locator('.action-btn-check').click();
       await page2.locator('.action-btn-check').click();
       await expect(page.getByText('SHOWDOWN', { exact: true })).toBeVisible();
@@ -1956,6 +1974,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page2.locator('.host-street-controls')).toHaveCount(0);
 
       // Flop: Guest checks, Host checks -> auto Turn
+      await page2.getByTestId('ack-street-change-btn').click();
       await expect(page2.locator('.action-btn-check')).toBeVisible();
       await page2.locator('.action-btn-check').click();
       await expect(page.locator('.action-btn-check')).toBeVisible();
@@ -1963,6 +1982,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
 
       // Turn: Guest checks, Host checks -> auto River
+      await page2.getByTestId('ack-street-change-btn').click();
       await expect(page2.locator('.action-btn-check')).toBeVisible();
       await page2.locator('.action-btn-check').click();
       await expect(page.locator('.action-btn-check')).toBeVisible();
@@ -1970,6 +1990,7 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
 
       // River: Guest checks, Host checks -> auto Showdown
+      await page2.getByTestId('ack-street-change-btn').click();
       await expect(page2.locator('.action-btn-check')).toBeVisible();
       await page2.locator('.action-btn-check').click();
       await expect(page.locator('.action-btn-check')).toBeVisible();
@@ -2143,16 +2164,19 @@ test.describe('Active Mobile Table Interface (Etapa 4A)', () => {
       await expect(page.getByText('FLOP', { exact: true })).toBeVisible();
 
       // Flop checks -> auto Turn
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
       await expect(page.getByText('TURN', { exact: true })).toBeVisible();
 
       // Turn checks -> auto River
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
       await expect(page.getByText('RIVER', { exact: true })).toBeVisible();
 
       // River checks -> auto Showdown
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 

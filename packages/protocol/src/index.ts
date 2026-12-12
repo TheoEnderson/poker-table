@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { deckModeSchema, type DeckMode } from './cards.js';
-import { gameStateSchema, preActionSchema } from './game.js';
+import { gameStateSchema, MAX_PLAYER_CHIPS, preActionSchema } from './game.js';
 export {
   gameStateSchema,
   handSnapshotSchema,
@@ -15,6 +15,11 @@ export {
   preActionTypeSchema,
   preActionSchema,
   preActionsSchema,
+  chipAdjustmentSchema,
+  pendingChipsSchema,
+  MAX_PLAYER_CHIPS,
+  resolveAdjustedChips,
+  mergeChipAdjustment,
   type GameState,
   type HandSnapshot,
   type AllowedActions,
@@ -25,6 +30,8 @@ export {
   type PreActionType,
   type PreAction,
   type PreActionsMap,
+  type ChipAdjustment,
+  type PendingChipsMap,
 } from './game.js';
 import {
   blindLevelSchema,
@@ -152,6 +159,28 @@ export const clearPreActionCommandSchema = z.strictObject({
   ...commandBase,
   type: z.literal('clear-pre-action'),
 });
+export const adjustChipsCommandSchema = z.discriminatedUnion('mode', [
+  z.strictObject({
+    ...commandBase,
+    type: z.literal('adjust-chips'),
+    playerId: z.uuid(),
+    mode: z.literal('add'),
+    amount: z.number().int().min(1).max(MAX_PLAYER_CHIPS),
+  }),
+  z.strictObject({
+    ...commandBase,
+    type: z.literal('adjust-chips'),
+    playerId: z.uuid(),
+    mode: z.literal('set'),
+    amount: z.number().int().min(0).max(MAX_PLAYER_CHIPS),
+  }),
+  z.strictObject({
+    ...commandBase,
+    type: z.literal('adjust-chips'),
+    playerId: z.uuid(),
+    mode: z.literal('clear'),
+  }),
+]);
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...commandBase, type: z.literal('select-seat'), seat: z.number().int().min(1).max(10).nullable() }),
   z.strictObject({ ...commandBase, type: z.literal('rename'), name: displayName }),
@@ -167,6 +196,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   removePlayerCommandSchema,
   setPreActionCommandSchema,
   clearPreActionCommandSchema,
+  adjustChipsCommandSchema,
 ]);
 
 export const participantSchema = z.strictObject({ id: z.uuid(), name: displayName, seat: z.number().int().nullable(), connected: z.boolean(), isHost: z.boolean() });

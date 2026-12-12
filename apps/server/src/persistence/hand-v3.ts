@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { settleHandFlow, startNextHand, type PotWinnerDecision } from '@poker-table/engine';
 import type { RoomConfig } from '@poker-table/protocol';
 import type { PersistedV3Active, PersistedV3Complete, PersistedV3Settled, VirtualHandState } from './hand-schema.js';
+import { countEffectiveNextHandPlayers, verifyPersistedPendingChips } from '../game/chip-adjustments.js';
 import { resolveVirtualShowdownDecisions } from '../game/evaluator.js';
 import { verifyHandV2 } from './hand-v2.js';
 
@@ -85,27 +86,42 @@ export function verifyGameV3(
     require(record.hand.handState.dealerSeat === firstSeat);
   }
 
+  const adjustmentsTotal = record.chipAdjustmentsTotal ?? 0;
+  require(Number.isSafeInteger(adjustmentsTotal));
+
   if (record.admittedPlayerIds !== undefined) {
-    require(record.tableBudget === record.admittedPlayerIds.length * config.startingChips);
+    require(record.tableBudget === record.admittedPlayerIds.length * config.startingChips + adjustmentsTotal);
   }
 
   if (record.status === 'hand-active') {
+    require(
+      verifyPersistedPendingChips(
+        record.pendingChips,
+        participants,
+        config,
+        record.admittedPlayerIds ?? record.hand.players.map(p => p.id),
+      ),
+    );
     const handBlinds = { smallBlind: record.hand.smallBlind, bigBlind: record.hand.bigBlind };
     if (record.handNumber === 1) {
+      require(adjustmentsTotal === 0);
       const handInitialCount = record.admittedPlayerIds?.length ?? record.hand.players.length;
       require(record.tableBudget === config.startingChips * handInitialCount);
       verifyHandV2(record.hand, config, participants, record.tableBudget, handBlinds);
     } else {
       require(record.previousSettlement !== undefined);
       const prev = record.previousSettlement!;
-      const newPlayers = record.hand.players
+      const newPlayers = record.hand.handState.players
         .filter(p => !prev.players.some(prevP => prevP.id === p.id))
         .map(p => ({
           id: p.id,
           seat: p.seat,
-          chips: config.startingChips,
+          chips: sum([p.chips, p.committed]),
         }));
-      const newPlayersBudget = newPlayers.length * config.startingChips;
+      if (record.chipAdjustmentsTotal === undefined) {
+        require(newPlayers.every(p => p.chips === config.startingChips));
+      }
+      const newPlayersBudget = sum(newPlayers.map(p => p.chips));
       require(sum(prev.players.map(p => p.chips)) + newPlayersBudget === record.tableBudget);
       const expectedInitial = JSON.parse(JSON.stringify(startNextHand(prev, {
         blinds: handBlinds,
@@ -120,6 +136,15 @@ export function verifyGameV3(
   }
 
   // hand-settled or game-complete:
+  require(
+    verifyPersistedPendingChips(
+      record.pendingChips,
+      participants,
+      config,
+      record.admittedPlayerIds ?? record.settlement.players.map(p => p.id),
+      record.settlement,
+    ),
+  );
   require(record.hand.status === 'showdown' || record.hand.status === 'hand_ended_by_fold');
   verifyHandV2(record.hand, config, participants, record.tableBudget, {
     smallBlind: record.hand.smallBlind,
@@ -133,11 +158,18 @@ export function verifyGameV3(
   require(sum(record.settlement.players.map(p => p.chips)) === record.tableBudget);
 
   const survivors = record.settlement.players.filter(p => p.chips > 0);
+  const effectiveNextCount = countEffectiveNextHandPlayers(
+    record.settlement,
+    record.admittedPlayerIds,
+    participants,
+    record.pendingChips,
+    config.startingChips,
+  );
 
   if (record.status === 'hand-settled') {
-    require(survivors.length >= 2);
+    require(survivors.length >= 2 || effectiveNextCount >= 2);
   } else if (record.status === 'game-complete') {
-    require(survivors.length <= 1);
+    require(survivors.length <= 1 && effectiveNextCount <= 1);
     if (survivors.length === 1) {
       require(record.winnerId === survivors[0].id);
       require(participants.some(p => p.id === record.winnerId));

@@ -1,6 +1,11 @@
 import type { GameState, RoomState } from '@poker-table/protocol';
 import { ChipAmount } from '../common/ChipAmount';
 import { getCurrentStreetBet } from '../../utils/actions';
+import {
+  formatPendingChipNotice,
+  getPlayerDisplayChips,
+  getPlayerPendingAdjustment,
+} from '../../utils/pending-chips';
 
 export function MyStatusPanel({
   game,
@@ -27,11 +32,10 @@ export function MyStatusPanel({
 
   const isAdmitted = game.admittedPlayerIds?.includes(selfId) ?? (meInHand !== undefined);
   const isWaitingForNextHand = !isSpectator && !meInHand && !isAdmitted;
+  const pendingAdj = getPlayerPendingAdjustment(game, selfId);
 
-  const currentChips = isWaitingForNextHand
-    ? room.config.startingChips
-    : (settledPlayer ? settledPlayer.chips : (meInHand?.chips ?? 0));
-  const isEliminated = !isSpectator && !isWaitingForNextHand && ((isSettled && currentChips === 0) || (meInRoom?.seat !== null && !meInHand));
+  const currentChips = getPlayerDisplayChips(game, room, selfId);
+  const isEliminated = !isSpectator && !isWaitingForNextHand && (isSettled ? currentChips === 0 : !meInHand);
   const isMyTurn = !isSpectator && !isWaitingForNextHand && game.hand.status === 'in_progress' && game.hand.currentActorId === selfId;
   const isFolded = settledPlayer ? settledPlayer.folded : (meInHand?.folded ?? false);
   const isAllIn = settledPlayer ? settledPlayer.isAllIn : (meInHand?.isAllIn ?? false);
@@ -85,8 +89,8 @@ export function MyStatusPanel({
                   {isWaitingForNextHand ? (
                     <span className="my-committed-tag tabular-nums">
                       {game.status === 'game-complete'
-                        ? `Entrará na nova partida com ${room.config.startingChips.toLocaleString('pt-BR')} fichas.`
-                        : `Entrará na partida com ${room.config.startingChips.toLocaleString('pt-BR')} fichas.`}
+                        ? `Entrará na nova partida com ${currentChips.toLocaleString('pt-BR')} fichas.`
+                        : `Entrará na partida com ${currentChips.toLocaleString('pt-BR')} fichas.`}
                     </span>
                   ) : (
                     <>
@@ -101,6 +105,11 @@ export function MyStatusPanel({
                         </span>
                       )}
                     </>
+                  )}
+                  {pendingAdj && (
+                    <span className="my-pending-chips-tag tabular-nums" data-testid="my-pending-chips-badge">
+                      {formatPendingChipNotice(pendingAdj, isSettled)}
+                    </span>
                   )}
                 </div>
               </>

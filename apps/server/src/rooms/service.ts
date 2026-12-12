@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { commandSchema, configSchema, createRoomSchema, credentialsSchema, joinRoomSchema, roomCode, advanceBlindsOnNextHand, adjustTrackerForServerDowntime, type Admission, type Credentials, type RoomState, type BlindsTracker, type PreAction } from '@poker-table/protocol';
-import { EngineError, startNextHand, type HandFlowState } from '@poker-table/engine';
+import { commandSchema, configSchema, createRoomSchema, credentialsSchema, joinRoomSchema, roomCode, advanceBlindsOnNextHand, adjustTrackerForServerDowntime, MAX_PLAYER_CHIPS, mergeChipAdjustment, resolveAdjustedChips, type Admission, type Credentials, type RoomState, type BlindsTracker, type PreAction, type ChipAdjustment } from '@poker-table/protocol';
+import { EngineError, startNextHand, type HandFlowState, type SettlementResult } from '@poker-table/engine';
 import { Store } from '../persistence/database.js';
 import { RoomError } from '../errors.js';
+import { normalizePendingChips, resolveSettledGameStatus } from '../game/chip-adjustments.js';
 import { initializeHand, publicGame } from '../game/initial-hand.js';
 import { resolvePhysicalProgression } from '../game/physical-hand.js';
 import { advanceVirtualNextHand, resolveVirtualProgression, startVirtualGame } from '../game/virtual-hand.js';
@@ -16,8 +17,10 @@ function withUpdatedActiveGame(
   preActions: Record<string, PreAction> | undefined,
   blindsTracker: BlindsTracker | undefined,
   upgradeV1ToV2: boolean,
+  pendingChips: Readonly<Record<string, ChipAdjustment>> | undefined = stored.pendingChips,
 ): StoredGame {
   const cleanPreActions = normalizePreActions(preActions);
+  const cleanPendingChips = normalizePendingChips(pendingChips);
   if (stored.version === 3) {
     return {
       version: 3,
@@ -25,11 +28,13 @@ function withUpdatedActiveGame(
       hand,
       handNumber: stored.handNumber,
       tableBudget: stored.tableBudget,
+      ...(stored.chipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal: stored.chipAdjustmentsTotal } : {}),
       previousSettlement: stored.previousSettlement,
       admittedPlayerIds: stored.admittedPlayerIds,
       blindsTracker,
       ...(stored.virtual !== undefined ? { virtual: stored.virtual } : {}),
       ...(cleanPreActions !== undefined ? { preActions: cleanPreActions } : {}),
+      ...(cleanPendingChips !== undefined ? { pendingChips: cleanPendingChips } : {}),
     };
   }
   return {
@@ -41,6 +46,7 @@ function withUpdatedActiveGame(
     admittedPlayerIds: stored.admittedPlayerIds,
     blindsTracker,
     ...(cleanPreActions !== undefined ? { preActions: cleanPreActions } : {}),
+    ...(cleanPendingChips !== undefined ? { pendingChips: cleanPendingChips } : {}),
   };
 }
 
@@ -265,11 +271,67 @@ export class RoomService {
         case 'rename':
           this.store.db.prepare('UPDATE participants SET name=? WHERE id=?').run(command.name, c.playerId);
           break;
-        case 'leave':
+        case 'leave': {
           if (row.game !== null && this.state(c.roomId).game!.hand.players.some(p => p.id === c.playerId)) this.preparing(row);
           if (c.playerId === row.host_id) throw new RoomError('HOST_MUST_CLOSE', 'O anfitrião pode fechar o navegador ou encerrar a mesa para todos.');
+          const previousGame = row.game !== null
+            ? this.getGame(row, this.config(row), this.players(c.roomId))
+            : null;
           this.store.db.prepare('DELETE FROM participants WHERE id=?').run(c.playerId);
+          if (previousGame?.pendingChips?.[c.playerId] !== undefined) {
+            const config = this.config(row);
+            const remainingPlayers = this.players(c.roomId);
+            const restPending = { ...previousGame.pendingChips };
+            delete restPending[c.playerId];
+            const cleanPending = normalizePendingChips(restPending);
+            let updatedGame: StoredGame;
+            if (previousGame.status === 'hand-active') {
+              updatedGame = withUpdatedActiveGame(
+                previousGame,
+                previousGame.hand,
+                previousGame.preActions ? { ...previousGame.preActions } : undefined,
+                previousGame.blindsTracker,
+                false,
+                cleanPending,
+              );
+            } else {
+              const resolvedStatus = resolveSettledGameStatus(
+                previousGame.settlement,
+                previousGame.admittedPlayerIds,
+                remainingPlayers,
+                cleanPending,
+                config.startingChips,
+              );
+              const baseSettled = {
+                version: 3 as const,
+                hand: previousGame.hand,
+                settlement: previousGame.settlement,
+                decisions: previousGame.decisions,
+                handNumber: previousGame.handNumber,
+                tableBudget: previousGame.tableBudget,
+                ...(previousGame.chipAdjustmentsTotal !== undefined
+                  ? { chipAdjustmentsTotal: previousGame.chipAdjustmentsTotal }
+                  : {}),
+                ...(previousGame.admittedPlayerIds ? { admittedPlayerIds: previousGame.admittedPlayerIds } : {}),
+                ...(previousGame.blindsTracker ? { blindsTracker: previousGame.blindsTracker } : {}),
+                ...(previousGame.virtual ? { virtual: previousGame.virtual } : {}),
+                ...(cleanPending !== undefined ? { pendingChips: cleanPending } : {}),
+              };
+              updatedGame = resolvedStatus.status === 'game-complete'
+                ? {
+                    ...baseSettled,
+                    status: 'game-complete',
+                    winnerId: resolvedStatus.winnerId,
+                  }
+                : {
+                    ...baseSettled,
+                    status: 'hand-settled',
+                  };
+            }
+            this.store.db.prepare('UPDATE rooms SET game=? WHERE id=?').run(encodeGame(updatedGame, config, remainingPlayers), c.roomId);
+          }
           break;
+        }
         case 'close-room':
           this.admin(c, row);
           this.store.db.prepare('UPDATE rooms SET closed=1 WHERE id=?').run(c.roomId);
@@ -346,7 +408,10 @@ export class RoomService {
             : undefined;
           const nextGame = withUpdatedActiveGame(stored, next, nextPreActions, currentTracker, true);
           const resolvedGame = config.deckMode === 'virtual'
-            ? resolveVirtualProgression(nextGame as Extract<StoredGame, { version: 3; status: 'hand-active' }>)
+            ? resolveVirtualProgression(nextGame as Extract<StoredGame, { version: 3; status: 'hand-active' }>, {
+                participants: players,
+                startingChips: config.startingChips,
+              })
             : resolvePhysicalProgression(nextGame as Extract<StoredGame, { status: 'hand-active' }>);
           this.store.db.prepare('UPDATE rooms SET game=? WHERE id=?').run(encodeGame(resolvedGame, config, players), c.roomId);
           break;
@@ -361,25 +426,35 @@ export class RoomService {
           const stored = this.getGame(row, config, players)!;
           if (stored.status !== 'hand-active') throw new RoomError('ALREADY_SETTLED', 'Esta mão já foi liquidada.');
           const settlement = settleGameHand(stored.hand, command.decisions);
-          const survivors = settlement.players.filter(p => p.chips > 0);
           const decisions = command.decisions.map(d => ({ potId: d.potId, winners: [...d.winners] }));
           const admittedPlayerIds = stored.admittedPlayerIds ?? stored.hand.players.map(p => p.id);
           const currentTracker: BlindsTracker | undefined = stored.blindsTracker
             ? { ...stored.blindsTracker, lastSavedAt: new Date().toISOString() }
             : undefined;
+          const pendingChips = normalizePendingChips(stored.pendingChips);
+          const chipAdjustmentsTotal = stored.version === 3 ? stored.chipAdjustmentsTotal : undefined;
+          const resolvedStatus = resolveSettledGameStatus(
+            settlement,
+            admittedPlayerIds,
+            players,
+            pendingChips,
+            config.startingChips,
+          );
           let settledGame: StoredGame;
-          if (survivors.length <= 1) {
+          if (resolvedStatus.status === 'game-complete') {
             settledGame = {
               version: 3,
               status: 'game-complete',
               hand: stored.hand,
               settlement,
-              winnerId: survivors[0]?.id ?? settlement.players[0].id,
+              winnerId: resolvedStatus.winnerId,
               decisions,
               handNumber: stored.handNumber,
               tableBudget: stored.tableBudget,
+              ...(chipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal } : {}),
               admittedPlayerIds,
               blindsTracker: currentTracker,
+              ...(pendingChips !== undefined ? { pendingChips } : {}),
             };
           } else {
             settledGame = {
@@ -390,8 +465,10 @@ export class RoomService {
               decisions,
               handNumber: stored.handNumber,
               tableBudget: stored.tableBudget,
+              ...(chipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal } : {}),
               admittedPlayerIds,
               blindsTracker: currentTracker,
+              ...(pendingChips !== undefined ? { pendingChips } : {}),
             };
           }
           this.store.db.prepare('UPDATE rooms SET game=? WHERE id=?').run(encodeGame(settledGame, config, players), c.roomId);
@@ -405,19 +482,56 @@ export class RoomService {
           if (stored.status === 'game-complete') throw new RoomError('GAME_OVER', 'A partida já foi concluída com um vencedor final.');
           if (stored.status === 'hand-active') throw new RoomError('INVALID_ACTION', 'A mão atual ainda não foi liquidada.');
 
-          const previouslyAdmitted = new Set(
-            stored.admittedPlayerIds ?? stored.settlement.players.map(p => p.id)
-          );
+          const previouslyAdmittedList = stored.admittedPlayerIds
+            ? [...stored.admittedPlayerIds]
+            : stored.settlement.players.map(p => p.id);
+          const previouslyAdmitted = new Set(previouslyAdmittedList);
+          const pending = stored.pendingChips ?? {};
+
+          const adjustedSettlementPlayers = stored.settlement.players.map(p => {
+            const nextChips = resolveAdjustedChips(p.chips, pending[p.id]);
+            if (!Number.isSafeInteger(nextChips) || nextChips < 0 || nextChips > MAX_PLAYER_CHIPS) {
+              throw new RoomError('INVALID_INPUT', 'O saldo ajustado de fichas excede o limite permitido.');
+            }
+            return { ...p, chips: nextChips };
+          });
+          const adjustedSettlement: SettlementResult = {
+            ...stored.settlement,
+            players: adjustedSettlementPlayers,
+          };
+
+          const reenteringAdmitted = players
+            .filter(p =>
+              previouslyAdmitted.has(p.id) &&
+              !stored.settlement.players.some(sp => sp.id === p.id) &&
+              p.seat !== null
+            )
+            .map(p => {
+              const chips = resolveAdjustedChips(0, pending[p.id]);
+              if (!Number.isSafeInteger(chips) || chips < 0 || chips > MAX_PLAYER_CHIPS) {
+                throw new RoomError('INVALID_INPUT', 'O saldo ajustado de fichas excede o limite permitido.');
+              }
+              return { id: p.id, seat: p.seat!, chips };
+            })
+            .filter(p => p.chips > 0);
+
           const newEligible = players.filter(p =>
             !previouslyAdmitted.has(p.id) &&
             p.seat !== null &&
             (this.connections.get(p.id)?.size ?? 0) > 0
           );
-          const newPlayersInput = newEligible.map(p => ({
-            id: p.id,
-            seat: p.seat!,
-            chips: config.startingChips,
-          }));
+          const newLatecomersInput = newEligible.map(p => {
+            const chips = resolveAdjustedChips(config.startingChips, pending[p.id]);
+            if (!Number.isSafeInteger(chips) || chips < 1 || chips > MAX_PLAYER_CHIPS) {
+              throw new RoomError('INVALID_INPUT', 'O saldo inicial ajustado do novo jogador é inválido.');
+            }
+            return {
+              id: p.id,
+              seat: p.seat!,
+              chips,
+            };
+          });
+          const newPlayersInput = [...reenteringAdmitted, ...newLatecomersInput];
 
           const { tracker: nextTracker, blinds: nextBlinds } = advanceBlindsOnNextHand(
             config.blindsStructure,
@@ -427,7 +541,7 @@ export class RoomService {
 
           let nextHandState: HandFlowState;
           try {
-            nextHandState = startNextHand(stored.settlement, {
+            nextHandState = startNextHand(adjustedSettlement, {
               blinds: nextBlinds,
               newPlayers: newPlayersInput.length > 0 ? newPlayersInput : undefined,
             });
@@ -439,10 +553,27 @@ export class RoomService {
             throw error;
           }
           const nextAdmittedIds = [
-            ...(stored.admittedPlayerIds ?? stored.settlement.players.map(p => p.id)),
+            ...previouslyAdmittedList,
             ...newEligible.map(p => p.id),
           ];
-          const nextTableBudget = stored.tableBudget + (newEligible.length * config.startingChips);
+          const nextAdmittedSet = new Set(nextAdmittedIds);
+          const remainingPendingObj: Record<string, ChipAdjustment> = {};
+          for (const [pid, adj] of Object.entries(pending)) {
+            if (!nextAdmittedSet.has(pid) && players.some(p => p.id === pid && p.seat !== null)) {
+              remainingPendingObj[pid] = { ...adj };
+            }
+          }
+          const remainingPending = normalizePendingChips(remainingPendingObj);
+
+          const nextTableBudget =
+            adjustedSettlementPlayers.reduce((sum, p) => sum + p.chips, 0) +
+            newPlayersInput.reduce((sum, p) => sum + p.chips, 0);
+          const netDelta = nextTableBudget - (nextAdmittedIds.length * config.startingChips);
+          const hasEverAdjusted =
+            stored.chipAdjustmentsTotal !== undefined ||
+            Object.keys(pending).length > 0 ||
+            netDelta !== 0;
+          const nextChipAdjustmentsTotal = hasEverAdjusted ? netDelta : undefined;
 
           const nextActiveGame: StoredGame = config.deckMode === 'virtual'
             ? advanceVirtualNextHand(
@@ -450,8 +581,14 @@ export class RoomService {
                 stored.handNumber + 1,
                 nextTableBudget,
                 nextAdmittedIds,
-                stored.settlement,
+                adjustedSettlement,
                 nextTracker,
+                {
+                  chipAdjustmentsTotal: nextChipAdjustmentsTotal,
+                  pendingChips: remainingPending,
+                  participants: players,
+                  startingChips: config.startingChips,
+                },
               )
             : resolvePhysicalProgression({
                 version: 3,
@@ -459,11 +596,124 @@ export class RoomService {
                 hand: nextHandState,
                 handNumber: stored.handNumber + 1,
                 tableBudget: nextTableBudget,
-                previousSettlement: stored.settlement,
+                ...(nextChipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal: nextChipAdjustmentsTotal } : {}),
+                previousSettlement: adjustedSettlement,
                 admittedPlayerIds: nextAdmittedIds,
                 blindsTracker: nextTracker,
+                ...(remainingPending !== undefined ? { pendingChips: remainingPending } : {}),
               });
           this.store.db.prepare('UPDATE rooms SET game=? WHERE id=?').run(encodeGame(nextActiveGame, config, players), c.roomId);
+          break;
+        }
+        case 'adjust-chips': {
+          this.admin(c, row);
+          if (row.game === null) throw new RoomError('GAME_NOT_STARTED', 'A partida ainda não foi iniciada.');
+          const config = this.config(row), players = this.players(c.roomId);
+          const target = players.find(p => p.id === command.playerId);
+          if (!target) {
+            throw new RoomError('NOT_FOUND', 'Participante não encontrado nesta mesa.');
+          }
+          if (target.seat === null) {
+            throw new RoomError('INVALID_INPUT', 'O participante precisa escolher um assento antes de receber fichas.');
+          }
+
+          const stored = this.getGame(row, config, players)!;
+          const admittedSet = new Set(
+            stored.admittedPlayerIds ??
+              (stored.status === 'hand-active'
+                ? stored.hand.players.map(p => p.id)
+                : stored.settlement.players.map(p => p.id)),
+          );
+          const isAdmittedTarget = admittedSet.has(target.id);
+
+          const nextPendingObj: Record<string, ChipAdjustment> = {
+            ...(stored.pendingChips ?? {}),
+          };
+
+          if (command.mode === 'clear') {
+            delete nextPendingObj[target.id];
+          } else {
+            const merged = mergeChipAdjustment(nextPendingObj[target.id], {
+              mode: command.mode,
+              amount: command.amount,
+            });
+            if (!Number.isSafeInteger(merged.amount) || merged.amount < 0 || merged.amount > MAX_PLAYER_CHIPS) {
+              throw new RoomError('INVALID_INPUT', 'O valor do ajuste excede o limite máximo de fichas.');
+            }
+
+            let knownBaseChips: number | null = null;
+            if (!isAdmittedTarget) {
+              knownBaseChips = config.startingChips;
+            } else if (stored.status === 'hand-settled' || stored.status === 'game-complete') {
+              knownBaseChips = stored.settlement.players.find(sp => sp.id === target.id)?.chips ?? 0;
+            } else if (!stored.hand.players.some(hp => hp.id === target.id)) {
+              knownBaseChips = 0;
+            }
+
+            if (knownBaseChips !== null) {
+              const projected = resolveAdjustedChips(knownBaseChips, merged);
+              if (!Number.isSafeInteger(projected) || projected < 0 || projected > MAX_PLAYER_CHIPS) {
+                throw new RoomError('INVALID_INPUT', 'O saldo resultante de fichas excede o limite permitido.');
+              }
+              if (!isAdmittedTarget && projected < 1) {
+                throw new RoomError('INVALID_INPUT', 'Novos jogadores aguardando a próxima mão precisam ter ao menos 1 ficha.');
+              }
+            }
+
+            nextPendingObj[target.id] = merged;
+          }
+
+          const cleanPending = normalizePendingChips(nextPendingObj);
+          const currentTracker: BlindsTracker | undefined = stored.blindsTracker
+            ? { ...stored.blindsTracker, lastSavedAt: new Date().toISOString() }
+            : undefined;
+
+          let updatedGame: StoredGame;
+          if (stored.status === 'hand-active') {
+            updatedGame = withUpdatedActiveGame(
+              stored,
+              stored.hand,
+              stored.preActions ? { ...stored.preActions } : undefined,
+              currentTracker,
+              false,
+              cleanPending,
+            );
+          } else {
+            const resolvedStatus = resolveSettledGameStatus(
+              stored.settlement,
+              stored.admittedPlayerIds,
+              players,
+              cleanPending,
+              config.startingChips,
+            );
+            const baseSettled = {
+              version: 3 as const,
+              hand: stored.hand,
+              settlement: stored.settlement,
+              decisions: stored.decisions,
+              handNumber: stored.handNumber,
+              tableBudget: stored.tableBudget,
+              ...(stored.chipAdjustmentsTotal !== undefined
+                ? { chipAdjustmentsTotal: stored.chipAdjustmentsTotal }
+                : {}),
+              ...(stored.admittedPlayerIds ? { admittedPlayerIds: stored.admittedPlayerIds } : {}),
+              ...(currentTracker ? { blindsTracker: currentTracker } : {}),
+              ...(stored.virtual ? { virtual: stored.virtual } : {}),
+              ...(cleanPending !== undefined ? { pendingChips: cleanPending } : {}),
+            };
+            updatedGame = resolvedStatus.status === 'game-complete'
+              ? {
+                  ...baseSettled,
+                  status: 'game-complete',
+                  winnerId: resolvedStatus.winnerId,
+                }
+              : {
+                  ...baseSettled,
+                  status: 'hand-settled',
+                };
+          }
+
+          this.store.db.prepare('UPDATE rooms SET game=? WHERE id=?').run(encodeGame(updatedGame, config, players), c.roomId);
           break;
         }
         case 'reset-game': {

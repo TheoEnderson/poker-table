@@ -3,15 +3,16 @@ import { persistedHandSchema, type VirtualHandState } from './hand-schema.js';
 import { verifyHandV2 } from './hand-v2.js';
 import { verifyGameV3 } from './hand-v3.js';
 import { startHandFlow, type HandFlowState, type SettlementResult, type PotWinnerDecision } from '@poker-table/engine';
-import type { RoomConfig, BlindsTracker, PreAction } from '@poker-table/protocol';
+import type { RoomConfig, BlindsTracker, PreAction, ChipAdjustment } from '@poker-table/protocol';
 import { RoomError } from '../errors.js';
+import { normalizePendingChips, verifyPersistedPendingChips } from '../game/chip-adjustments.js';
 import { normalizePreActions, verifyPersistedPreActions } from '../game/pre-actions.js';
 
 export type StoredGame =
-  | { version: 1 | 2; status: 'hand-active'; hand: HandFlowState; handNumber: 1; tableBudget: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; preActions?: Readonly<Record<string, PreAction>>; virtual?: VirtualHandState }
-  | { version: 3; status: 'hand-active'; hand: HandFlowState; handNumber: number; tableBudget: number; previousSettlement?: SettlementResult; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; preActions?: Readonly<Record<string, PreAction>>; virtual?: VirtualHandState }
-  | { version: 3; status: 'hand-settled'; hand: HandFlowState; settlement: SettlementResult; decisions: readonly PotWinnerDecision[]; handNumber: number; tableBudget: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; virtual?: VirtualHandState }
-  | { version: 3; status: 'game-complete'; hand: HandFlowState; settlement: SettlementResult; winnerId: string; decisions: readonly PotWinnerDecision[]; handNumber: number; tableBudget: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; virtual?: VirtualHandState };
+  | { version: 1 | 2; status: 'hand-active'; hand: HandFlowState; handNumber: 1; tableBudget: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; preActions?: Readonly<Record<string, PreAction>>; pendingChips?: Readonly<Record<string, ChipAdjustment>>; virtual?: VirtualHandState }
+  | { version: 3; status: 'hand-active'; hand: HandFlowState; handNumber: number; tableBudget: number; chipAdjustmentsTotal?: number; previousSettlement?: SettlementResult; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; preActions?: Readonly<Record<string, PreAction>>; pendingChips?: Readonly<Record<string, ChipAdjustment>>; virtual?: VirtualHandState }
+  | { version: 3; status: 'hand-settled'; hand: HandFlowState; settlement: SettlementResult; decisions: readonly PotWinnerDecision[]; handNumber: number; tableBudget: number; chipAdjustmentsTotal?: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; pendingChips?: Readonly<Record<string, ChipAdjustment>>; virtual?: VirtualHandState }
+  | { version: 3; status: 'game-complete'; hand: HandFlowState; settlement: SettlementResult; winnerId: string; decisions: readonly PotWinnerDecision[]; handNumber: number; tableBudget: number; chipAdjustmentsTotal?: number; admittedPlayerIds?: readonly string[]; blindsTracker?: BlindsTracker; pendingChips?: Readonly<Record<string, ChipAdjustment>>; virtual?: VirtualHandState };
 
 
 function freeze<T>(value: T): T {
@@ -89,6 +90,7 @@ function verify(hand: HandFlowState, config: RoomConfig, participants: readonly 
 
 export function encodeGame(game: StoredGame, config: RoomConfig, participants: readonly { id: string; seat: number | null }[]): string {
   const preActions = game.status === 'hand-active' ? normalizePreActions(game.preActions) : undefined;
+  const pendingChips = normalizePendingChips(game.pendingChips);
   let payload: unknown;
   if (game.version === 1 || game.version === 2) {
     payload = {
@@ -97,14 +99,20 @@ export function encodeGame(game: StoredGame, config: RoomConfig, participants: r
       hand: game.hand,
       blindsTracker: game.blindsTracker,
       ...(preActions !== undefined ? { preActions } : {}),
+      ...(pendingChips !== undefined ? { pendingChips } : {}),
     };
   } else if (game.status === 'hand-active') {
-    payload = {
-      ...game,
-      preActions,
-    };
+    const activeCopy: Record<string, unknown> = { ...game };
+    delete activeCopy.preActions;
+    delete activeCopy.pendingChips;
+    if (preActions !== undefined) activeCopy.preActions = preActions;
+    if (pendingChips !== undefined) activeCopy.pendingChips = pendingChips;
+    payload = activeCopy;
   } else {
-    payload = game;
+    const settledCopy: Record<string, unknown> = { ...game };
+    delete settledCopy.pendingChips;
+    if (pendingChips !== undefined) settledCopy.pendingChips = pendingChips;
+    payload = settledCopy;
   }
   const encoded = JSON.stringify(payload);
   decodeGame(encoded, config, participants); // Validate before any write is committed.
@@ -125,6 +133,10 @@ export function decodeGame(raw: string, config: RoomConfig, participants: readon
       const preActions = normalizePreActions(parsed.preActions);
       if (!verifyPersistedPreActions(parsed.hand, preActions)) throw new Error('Invalid persisted pre-actions');
       const admittedPlayerIds = parsed.hand.players.map(p => p.id);
+      const pendingChips = normalizePendingChips(parsed.pendingChips);
+      if (!verifyPersistedPendingChips(pendingChips, participants, config, admittedPlayerIds)) {
+        throw new Error('Invalid persisted pending chips');
+      }
       return freeze({
         version: 1,
         status: 'hand-active',
@@ -134,6 +146,7 @@ export function decodeGame(raw: string, config: RoomConfig, participants: readon
         admittedPlayerIds,
         blindsTracker: parsed.blindsTracker,
         ...(preActions !== undefined ? { preActions } : {}),
+        ...(pendingChips !== undefined ? { pendingChips } : {}),
       });
     }
     if (parsed.version === 2) {
@@ -141,6 +154,10 @@ export function decodeGame(raw: string, config: RoomConfig, participants: readon
       const preActions = normalizePreActions(parsed.preActions);
       if (!verifyPersistedPreActions(parsed.hand, preActions)) throw new Error('Invalid persisted pre-actions');
       const admittedPlayerIds = parsed.hand.players.map(p => p.id);
+      const pendingChips = normalizePendingChips(parsed.pendingChips);
+      if (!verifyPersistedPendingChips(pendingChips, participants, config, admittedPlayerIds)) {
+        throw new Error('Invalid persisted pending chips');
+      }
       return freeze({
         version: 2,
         status: 'hand-active',
@@ -150,6 +167,7 @@ export function decodeGame(raw: string, config: RoomConfig, participants: readon
         admittedPlayerIds,
         blindsTracker: parsed.blindsTracker,
         ...(preActions !== undefined ? { preActions } : {}),
+        ...(pendingChips !== undefined ? { pendingChips } : {}),
       });
     }
     verifyGameV3(parsed, config, participants);

@@ -131,6 +131,39 @@ export type PreAction = z.infer<typeof preActionSchema>;
 export const preActionsSchema = z.record(z.uuid(), preActionSchema);
 export type PreActionsMap = z.infer<typeof preActionsSchema>;
 
+export const MAX_PLAYER_CHIPS = 10_000_000;
+
+export const chipAdjustmentSchema = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('add'), amount: z.number().int().min(1).max(1_000_000) }),
+  z.strictObject({ mode: z.literal('set'), amount: z.number().int().min(0).max(1_000_000) }),
+]);
+export type ChipAdjustment = z.infer<typeof chipAdjustmentSchema>;
+
+export const pendingChipsSchema = z.record(z.uuid(), chipAdjustmentSchema);
+export type PendingChipsMap = z.infer<typeof pendingChipsSchema>;
+
+export function resolveAdjustedChips(baseChips: number, adjustment?: ChipAdjustment): number {
+  if (!adjustment) return baseChips;
+  if (adjustment.mode === 'set') return adjustment.amount;
+  return baseChips + adjustment.amount;
+}
+
+export function mergeChipAdjustment(
+  existing: ChipAdjustment | undefined,
+  incoming: ChipAdjustment,
+): ChipAdjustment {
+  if (incoming.mode === 'set') {
+    return { mode: 'set', amount: incoming.amount };
+  }
+  if (!existing) {
+    return { mode: 'add', amount: incoming.amount };
+  }
+  if (existing.mode === 'add') {
+    return { mode: 'add', amount: existing.amount + incoming.amount };
+  }
+  return { mode: 'set', amount: existing.amount + incoming.amount };
+}
+
 export const gameStateSchema = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('hand-active'),
@@ -138,6 +171,7 @@ export const gameStateSchema = z.discriminatedUnion('status', [
     admittedPlayerIds: z.array(z.uuid()).optional(),
     blindsState: blindsProgressionStateSchema.optional(),
     preActions: preActionsSchema.optional(),
+    pendingChips: pendingChipsSchema.optional(),
   }),
   z.strictObject({
     status: z.literal('hand-settled'),
@@ -145,6 +179,7 @@ export const gameStateSchema = z.discriminatedUnion('status', [
     settlement: settlementSnapshotSchema,
     admittedPlayerIds: z.array(z.uuid()).optional(),
     blindsState: blindsProgressionStateSchema.optional(),
+    pendingChips: pendingChipsSchema.optional(),
   }),
   z.strictObject({
     status: z.literal('game-complete'),
@@ -153,6 +188,7 @@ export const gameStateSchema = z.discriminatedUnion('status', [
     winnerId: z.uuid(),
     admittedPlayerIds: z.array(z.uuid()).optional(),
     blindsState: blindsProgressionStateSchema.optional(),
+    pendingChips: pendingChipsSchema.optional(),
   }),
 ]);
 export type GameState = z.infer<typeof gameStateSchema>;

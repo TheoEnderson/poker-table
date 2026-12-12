@@ -11,6 +11,7 @@ import {
   getPlayerDisplayName,
   groupActionsByStreet,
 } from '../../utils/actions';
+import { getPlayerDisplayChips } from '../../utils/pending-chips';
 import { getRelativeSeatIndex, getSeatPosition } from '../../utils/table-geometry';
 
 export function VirtualTable({
@@ -110,8 +111,10 @@ export function VirtualTable({
           {seatedPlayers.map((roomPlayer, idx) => {
             const player = hand.players.find(p => p.id === roomPlayer.id);
             const isSelf = roomPlayer.id === selfId;
+            const isSettled = game.status === 'hand-settled' || game.status === 'game-complete';
+            const displayChips = getPlayerDisplayChips(game, room, roomPlayer.id);
             const isWaitingForNextHand = !player && !(game.admittedPlayerIds?.includes(roomPlayer.id) ?? false);
-            const isEliminated = !player && !isWaitingForNextHand;
+            const isEliminated = !isWaitingForNextHand && (isSettled ? displayChips === 0 : !player);
 
             const isDealer = player ? player.seat === hand.dealerSeat : false;
             const isSmallBlind = player ? player.seat === hand.smallBlindSeat : false;

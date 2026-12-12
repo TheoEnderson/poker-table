@@ -13,6 +13,7 @@ export function Table({ code }: { code: string }) {
   const credentials = useMemo(() => loadSession(code), [code]);
   const { room, status, error, pending, command, sync } = useRoom(credentials);
   const [confirm, setConfirm] = useState(false);
+  const [secondaryOpen, setSecondaryOpen] = useState(false);
   const [playerToRemove, setPlayerToRemove] = useState<RoomState['players'][number] | null>(null);
 
   useEffect(() => {
@@ -129,9 +130,13 @@ export function Table({ code }: { code: string }) {
             pending={pending}
           />
 
-          <details className="table-secondary-panel" aria-label="Gerenciamento de Assentos e Perfil">
+          <details
+            className="table-secondary-panel"
+            aria-label="Gerenciamento de Assentos e Perfil"
+            onToggle={e => setSecondaryOpen(e.currentTarget.open)}
+          >
             <summary className="table-secondary-summary">
-              <span>Assentos e Opções da Mesa ▾</span>
+              <span>Assentos, Convite e Opções da Mesa ▾</span>
             </summary>
             <ErrorNotice message={error} />
 
@@ -182,6 +187,8 @@ export function Table({ code }: { code: string }) {
               </section>
 
               <aside>
+                {secondaryOpen && <Invite code={room.code} />}
+
                 <section className="panel profile">
                   <h2>Seu perfil</h2>
                   <form onSubmit={e => void rename(e)}>

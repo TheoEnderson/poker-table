@@ -1,7 +1,8 @@
 import { advanceStreet, type HandFlowState, type PotWinnerDecision, type SettlementResult } from '@poker-table/engine';
-import type { BlindsTracker, PreAction } from '@poker-table/protocol';
+import type { BlindsTracker, ChipAdjustment, PreAction } from '@poker-table/protocol';
 import type { StoredGame } from '../persistence/hand.js';
 import type { VirtualHandState } from '../persistence/hand-schema.js';
+import { normalizePendingChips, resolveSettledGameStatus } from './chip-adjustments.js';
 import { dealVirtualHandCards, drawCards, type RandomIntFn } from './deck.js';
 import { resolveVirtualShowdownDecisions } from './evaluator.js';
 import { settleGameHand } from './settlement.js';
@@ -25,7 +26,13 @@ function clockwiseDealOrder(
   return [...afterDealer, ...upToDealer].map(player => player.id);
 }
 
-export function resolveVirtualProgression(game: ActiveV3Game): StoredGame {
+export function resolveVirtualProgression(
+  game: ActiveV3Game,
+  context?: {
+    participants?: readonly { id: string; seat: number | null }[];
+    startingChips?: number;
+  },
+): StoredGame {
   if (!game.virtual) {
     throw new Error('Cannot resolve virtual progression without virtual deck state.');
   }
@@ -70,7 +77,18 @@ function buildSettledVirtualGame(
   virtual: VirtualHandState,
 ): StoredGame {
   const settlement = settleGameHand(hand, decisions);
-  const survivors = settlement.players.filter(player => player.chips > 0);
+  const pendingChips = normalizePendingChips(game.pendingChips);
+  const fallbackParticipants = (game.admittedPlayerIds ?? hand.players.map(p => p.id)).map((id, idx) => ({
+    id,
+    seat: hand.players.find(p => p.id === id)?.seat ?? idx + 1,
+  }));
+  const resolvedStatus = resolveSettledGameStatus(
+    settlement,
+    game.admittedPlayerIds,
+    context?.participants ?? fallbackParticipants,
+    pendingChips,
+    context?.startingChips ?? 1,
+  );
   const common = {
     version: 3 as const,
     hand,
@@ -78,16 +96,18 @@ function buildSettledVirtualGame(
     decisions,
     handNumber: game.handNumber,
     tableBudget: game.tableBudget,
+    ...(game.chipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal: game.chipAdjustmentsTotal } : {}),
     ...(game.admittedPlayerIds ? { admittedPlayerIds: game.admittedPlayerIds } : {}),
     ...(game.blindsTracker ? { blindsTracker: game.blindsTracker } : {}),
+    ...(pendingChips ? { pendingChips } : {}),
     virtual,
   };
 
-  if (survivors.length <= 1) {
+  if (resolvedStatus.status === 'game-complete') {
     return {
       ...common,
       status: 'game-complete',
-      winnerId: survivors[0]?.id ?? settlement.players[0]!.id,
+      winnerId: resolvedStatus.winnerId,
     };
   }
 
@@ -146,19 +166,33 @@ export function advanceVirtualNextHand(
   admittedPlayerIds: readonly string[],
   previousSettlement: SettlementResult,
   blindsTracker?: BlindsTracker,
-  rng?: RandomIntFn,
+  options?: {
+    chipAdjustmentsTotal?: number;
+    pendingChips?: Readonly<Record<string, ChipAdjustment>>;
+    participants?: readonly { id: string; seat: number | null }[];
+    startingChips?: number;
+    rng?: RandomIntFn;
+  },
 ): StoredGame {
   const orderedIds = clockwiseDealOrder(hand.players, hand.dealerSeat);
-  const dealt = dealVirtualHandCards(orderedIds, rng);
-  return resolveVirtualProgression({
-    version: 3,
-    status: 'hand-active',
-    hand,
-    handNumber,
-    tableBudget,
-    previousSettlement,
-    admittedPlayerIds,
-    ...(blindsTracker ? { blindsTracker } : {}),
-    virtual: dealt,
-  });
+  const dealt = dealVirtualHandCards(orderedIds, options?.rng);
+  return resolveVirtualProgression(
+    {
+      version: 3,
+      status: 'hand-active',
+      hand,
+      handNumber,
+      tableBudget,
+      ...(options?.chipAdjustmentsTotal !== undefined ? { chipAdjustmentsTotal: options.chipAdjustmentsTotal } : {}),
+      previousSettlement,
+      admittedPlayerIds,
+      ...(blindsTracker ? { blindsTracker } : {}),
+      ...(options?.pendingChips ? { pendingChips: options.pendingChips } : {}),
+      virtual: dealt,
+    },
+    {
+      participants: options?.participants,
+      startingChips: options?.startingChips,
+    },
+  );
 }

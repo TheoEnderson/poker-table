@@ -8,6 +8,25 @@ import {
   getPreActionLabel,
 } from '../../utils/pre-actions';
 import { getCurrentStreetBet } from '../../utils/actions';
+import { getPlayerDisplayChips } from '../../utils/pending-chips';
+
+const PHYSICAL_STREET_NOTICE: Record<
+  'flop' | 'turn' | 'river',
+  { title: string; description: string }
+> = {
+  flop: {
+    title: 'Nova etapa: FLOP',
+    description: 'Confirme que as 3 cartas do Flop já foram viradas na mesa física antes de agir.',
+  },
+  turn: {
+    title: 'Nova etapa: TURN',
+    description: 'Confirme que a 4ª carta (Turn) já foi virada na mesa física antes de agir.',
+  },
+  river: {
+    title: 'Nova etapa: RIVER',
+    description: 'Confirme que a 5ª carta (River) já foi virada na mesa física antes de agir.',
+  },
+};
 
 export function ActionDock({
   game,
@@ -35,6 +54,31 @@ export function ActionDock({
     | null
   >(null);
 
+  const streetAckStorageKey = `poker-table.street-ack.v1.${room.id}`;
+  const [ackedStreet, setAckedStreet] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return window.sessionStorage.getItem(streetAckStorageKey);
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (
+      game.status !== 'hand-active' ||
+      game.hand.status !== 'in_progress' ||
+      game.hand.street === 'preflop'
+    ) {
+      setAckedStreet(null);
+      try {
+        window.sessionStorage.removeItem(streetAckStorageKey);
+      } catch {
+        // Ignora restrições de armazenamento do navegador
+      }
+    }
+  }, [game.status, game.hand.status, game.hand.street, streetAckStorageKey]);
+
   // Pré-ação autoritativa sincronizada pelo servidor para o jogador atual
   const preAction: PreAction | null = game.status === 'hand-active'
     ? (game.preActions?.[selfId] ?? null)
@@ -52,10 +96,8 @@ export function ActionDock({
   const isAdmitted = game.admittedPlayerIds?.includes(selfId) ?? (meInHand !== undefined);
   const isWaitingForNextHand = !isSpectator && !meInHand && !isAdmitted;
 
-  const currentChips = isWaitingForNextHand
-    ? room.config.startingChips
-    : (settledPlayer ? settledPlayer.chips : (meInHand?.chips ?? 0));
-  const isEliminated = !isSpectator && !isWaitingForNextHand && ((isSettled && currentChips === 0) || (meInRoom?.seat !== null && !meInHand));
+  const currentChips = getPlayerDisplayChips(game, room, selfId);
+  const isEliminated = !isSpectator && !isWaitingForNextHand && (isSettled ? currentChips === 0 : !meInHand);
   const isFolded = settledPlayer ? settledPlayer.folded : (meInHand?.folded ?? false);
   const isAllIn = settledPlayer ? settledPlayer.isAllIn : (meInHand?.isAllIn ?? false);
 
@@ -409,6 +451,59 @@ export function ActionDock({
   // Evita a redundância de exibir "Pagar X (All-in)" e "All-in (X)" lado a lado.
   const showDedicatedAllInButton =
     allowed?.canAllIn === true && !isCallAllIn;
+
+  const isPhysicalPostFlopStreet =
+    room.config.deckMode !== 'virtual' &&
+    game.status === 'hand-active' &&
+    game.hand.status === 'in_progress' &&
+    game.hand.street !== 'preflop';
+  const hasActionsOnCurrentStreet = (game.hand.actions ?? []).some(
+    act => act.street === game.hand.street,
+  );
+  const needsStreetTransitionAck =
+    isPhysicalPostFlopStreet &&
+    !hasActionsOnCurrentStreet &&
+    ackedStreet !== game.hand.street;
+
+  const handleAcknowledgeStreet = () => {
+    const currentStreet = game.hand.street;
+    setAckedStreet(currentStreet);
+    try {
+      window.sessionStorage.setItem(streetAckStorageKey, currentStreet);
+    } catch {
+      // Ignora restrições de armazenamento do navegador
+    }
+  };
+
+  if (needsStreetTransitionAck && game.hand.street !== 'preflop') {
+    const notice = PHYSICAL_STREET_NOTICE[game.hand.street];
+    return (
+      <footer
+        className="action-dock action-dock-active action-dock-street-gate"
+        aria-label="Confirmação de mudança de etapa"
+      >
+        <div
+          className="street-change-notice"
+          role="status"
+          data-testid="street-change-notice"
+        >
+          <div className="street-change-notice-text">
+            <strong className="street-change-notice-title">{notice.title}</strong>
+            <p className="street-change-notice-desc">{notice.description}</p>
+          </div>
+          <button
+            type="button"
+            className="action-btn action-btn-ack-street"
+            disabled={disabled}
+            onClick={handleAcknowledgeStreet}
+            data-testid="ack-street-change-btn"
+          >
+            OK, cartas na mesa
+          </button>
+        </div>
+      </footer>
+    );
+  }
 
   return (
     <footer className="action-dock action-dock-active" aria-label="Painel de ações de aposta">

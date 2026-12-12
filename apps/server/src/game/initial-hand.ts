@@ -1,6 +1,7 @@
 import { buildPots, canAdvanceStreet, EngineError, getAllowedActions, startHandFlow, type HandFlowState } from '@poker-table/engine';
 import { configSchema, gameStateSchema, handSnapshotSchema, computeBlindsState, type GameState, type RoomConfig, type RoomState } from '@poker-table/protocol';
 import { RoomError } from '../errors.js';
+import { normalizePendingChips } from './chip-adjustments.js';
 import { evaluateBestHand, toPublicEvaluation } from './evaluator.js';
 import { publicSettlement } from './settlement.js';
 import type { StoredGame } from '../persistence/hand.js';
@@ -108,6 +109,7 @@ export function publicGame(game: StoredGame | HandFlowState, config?: RoomConfig
   }
   const virtual = game.virtual;
   const revealShowdown = game.status !== 'hand-active' && game.hand.status === 'showdown';
+  const pendingChips = normalizePendingChips(game.pendingChips);
   switch (game.status) {
     case 'hand-active': {
       const preActions = game.preActions && Object.keys(game.preActions).length > 0
@@ -119,6 +121,7 @@ export function publicGame(game: StoredGame | HandFlowState, config?: RoomConfig
         admittedPlayerIds: game.admittedPlayerIds ? [...game.admittedPlayerIds] : undefined,
         blindsState,
         ...(preActions !== undefined ? { preActions } : {}),
+        ...(pendingChips !== undefined ? { pendingChips } : {}),
       });
     }
     case 'hand-settled':
@@ -128,6 +131,7 @@ export function publicGame(game: StoredGame | HandFlowState, config?: RoomConfig
         settlement: publicSettlement(game.settlement),
         admittedPlayerIds: game.admittedPlayerIds ? [...game.admittedPlayerIds] : undefined,
         blindsState,
+        ...(pendingChips !== undefined ? { pendingChips } : {}),
       });
     case 'game-complete':
       return gameStateSchema.parse({
@@ -137,6 +141,7 @@ export function publicGame(game: StoredGame | HandFlowState, config?: RoomConfig
         winnerId: game.winnerId,
         admittedPlayerIds: game.admittedPlayerIds ? [...game.admittedPlayerIds] : undefined,
         blindsState,
+        ...(pendingChips !== undefined ? { pendingChips } : {}),
       });
   }
 }

@@ -11,6 +11,7 @@ export function HostSettlementControls({
   command,
   pending,
   disabled,
+  onOpenChipsManager,
 }: {
   game: GameState;
   room: RoomState;
@@ -18,6 +19,7 @@ export function HostSettlementControls({
   command: (input: CommandInput) => Promise<boolean>;
   pending: boolean;
   disabled: boolean;
+  onOpenChipsManager?: () => void;
 }) {
   const [confirmSettle, setConfirmSettle] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -85,6 +87,17 @@ export function HostSettlementControls({
             >
               {pending ? 'Iniciando…' : 'Iniciar Próxima Mão ♠'}
             </button>
+            {onOpenChipsManager && (
+              <button
+                type="button"
+                className="action-btn-secondary manage-chips-btn"
+                disabled={pending || disabled}
+                onClick={onOpenChipsManager}
+                data-testid="settlement-manage-chips-btn"
+              >
+                Distribuir / Ajustar Fichas
+              </button>
+            )}
             <button
               type="button"
               className="action-btn-secondary reset-game-btn"
@@ -343,14 +356,27 @@ export function HostSettlementControls({
           <p className="next-hand-hint">
             Todas as fichas foram conquistadas. Você pode iniciar uma nova partida mantendo os mesmos participantes e assentos com as fichas iniciais restauradas.
           </p>
-          <button
-            type="button"
-            className="action-btn-primary reset-game-btn"
-            disabled={pending || disabled}
-            onClick={() => setConfirmReset(true)}
-          >
-            {pending ? 'Reiniciando…' : 'Nova Partida / Reiniciar Fichas 🔄'}
-          </button>
+          <div className="host-settlement-actions-row">
+            {onOpenChipsManager && (
+              <button
+                type="button"
+                className="action-btn-secondary manage-chips-btn"
+                disabled={pending || disabled}
+                onClick={onOpenChipsManager}
+                data-testid="settlement-manage-chips-btn"
+              >
+                Distribuir / Ajustar Fichas
+              </button>
+            )}
+            <button
+              type="button"
+              className="action-btn-primary reset-game-btn"
+              disabled={pending || disabled}
+              onClick={() => setConfirmReset(true)}
+            >
+              {pending ? 'Reiniciando…' : 'Nova Partida / Reiniciar Fichas 🔄'}
+            </button>
+          </div>
         </div>
 
         <ResetGameDialog
