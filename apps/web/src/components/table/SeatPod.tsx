@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import type { GameState, RoomState } from '@poker-table/protocol';
+import { resolveAdjustedChips, type GameState, type RoomState } from '@poker-table/protocol';
 import { PlayingCard } from './PlayingCard';
 import { ChipAmount } from '../common/ChipAmount';
 import { formatActionTag, getPlayerLastActionInStreet } from '../../utils/actions';
+import { formatPendingChipShort } from '../../utils/pending-chips';
 import type { SeatPosition } from '../../utils/table-geometry';
 import { PlayerBet } from './PlayerBet';
 
@@ -40,7 +41,11 @@ export function SeatPod({
     ? game.settlement.players.find(p => p.id === player.id)
     : null;
 
-  const currentChips = settledPlayer ? settledPlayer.chips : player.chips;
+  const baseChips = settledPlayer ? settledPlayer.chips : player.chips;
+  const pendingAdj = game.pendingChips?.[player.id];
+  const currentChips = isSettled || isWaitingForNextHand
+    ? resolveAdjustedChips(baseChips, pendingAdj)
+    : player.chips;
   const isFolded = isEliminated || (settledPlayer ? settledPlayer.folded : player.folded);
   const isAllIn = !isEliminated && (settledPlayer ? settledPlayer.isAllIn : player.isAllIn);
   const isConnected = roomPlayer?.connected ?? true;
@@ -289,6 +294,14 @@ export function SeatPod({
 
         <div className="card-stack">
           <ChipAmount value={currentChips} size="sm" />
+          {pendingAdj && (
+            <span
+              className="pod-pending-chip-tag tabular-nums"
+              data-testid={`pod-pending-chips-${player.id}`}
+            >
+              {formatPendingChipShort(pendingAdj)}
+            </span>
+          )}
         </div>
 
         <div className="card-status-bar">

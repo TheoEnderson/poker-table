@@ -8,7 +8,7 @@ export const virtualHandStateSchema = z.strictObject({
   evaluations: z.record(z.uuid(), handEvaluationSchema).optional(),
 });
 export type VirtualHandState = z.infer<typeof virtualHandStateSchema>;
-import { blindsTrackerSchema, preActionsSchema } from '@poker-table/protocol';
+import { blindsTrackerSchema, pendingChipsSchema, preActionsSchema } from '@poker-table/protocol';
 
 const chips = z.number().int().nonnegative();
 const seat = z.number().int().min(1).max(10);
@@ -60,6 +60,7 @@ export const persistedV1 = z.strictObject({
   }),
   blindsTracker: blindsTrackerSchema.optional(),
   preActions: preActionsSchema.optional(),
+  pendingChips: pendingChipsSchema.optional(),
 });
 
 
@@ -76,6 +77,7 @@ export const persistedV2 = z.strictObject({
   }),
   blindsTracker: blindsTrackerSchema.optional(),
   preActions: preActionsSchema.optional(),
+  pendingChips: pendingChipsSchema.optional(),
 });
 
 const potSchema = z.strictObject({
@@ -145,10 +147,12 @@ export const persistedV3Active = z.strictObject({
   hand: persistedV2.shape.hand,
   handNumber: z.number().int().positive(),
   tableBudget: chips.positive(),
+  chipAdjustmentsTotal: z.number().int().optional(),
   previousSettlement: persistedSettlementSchema.optional(),
   admittedPlayerIds: ids.optional(),
   blindsTracker: blindsTrackerSchema.optional(),
   preActions: preActionsSchema.optional(),
+  pendingChips: pendingChipsSchema.optional(),
 });
 
 export const persistedV3Settled = z.strictObject({
@@ -160,8 +164,10 @@ export const persistedV3Settled = z.strictObject({
   decisions: z.array(potDecisionPersistenceSchema),
   handNumber: z.number().int().positive(),
   tableBudget: chips.positive(),
+  chipAdjustmentsTotal: z.number().int().optional(),
   admittedPlayerIds: ids.optional(),
   blindsTracker: blindsTrackerSchema.optional(),
+  pendingChips: pendingChipsSchema.optional(),
 });
 
 export const persistedV3Complete = z.strictObject({
@@ -174,8 +180,10 @@ export const persistedV3Complete = z.strictObject({
   decisions: z.array(potDecisionPersistenceSchema),
   handNumber: z.number().int().positive(),
   tableBudget: chips.positive(),
+  chipAdjustmentsTotal: z.number().int().optional(),
   admittedPlayerIds: ids.optional(),
   blindsTracker: blindsTrackerSchema.optional(),
+  pendingChips: pendingChipsSchema.optional(),
 });
 
 export const persistedHandSchema = z.union([

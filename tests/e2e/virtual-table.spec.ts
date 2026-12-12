@@ -137,7 +137,8 @@ test.describe('Virtual Poker Table Visual Experience (Etapa Mesa Virtual)', () =
       await expect(page.locator('.community-card-slot.slot-hidden')).toHaveCount(2);
       await expect(page.locator('.community-cards-caption')).toContainText('Flop · 3 cartas na mesa física');
 
-      // Advance Flop -> Turn
+      // Advance Flop -> Turn (1st actor acknowledges Flop notice first)
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 
@@ -145,7 +146,8 @@ test.describe('Virtual Poker Table Visual Experience (Etapa Mesa Virtual)', () =
       await expect(page.locator('.community-card-slot.slot-hidden')).toHaveCount(1);
       await expect(page.locator('.community-cards-caption')).toContainText('Turn · 4 cartas na mesa física');
 
-      // Advance Turn -> River
+      // Advance Turn -> River (1st actor acknowledges Turn notice first)
+      await page2.getByTestId('ack-street-change-btn').click();
       await page2.locator('.action-btn-check').click();
       await page.locator('.action-btn-check').click();
 

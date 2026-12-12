@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { CommandInput, RoomState } from '@poker-table/protocol';
+import { InviteDialog } from '../InviteDialog';
 import { ErrorNotice } from '../Layout';
 import { VirtualTable } from './VirtualTable';
 import { MyStatusPanel } from './MyStatusPanel';
 import { ActionDock } from './ActionDock';
 import { SettlementBanner } from './SettlementBanner';
+import { HostChipsDialog } from './HostChipsDialog';
 import { HostStreetControls } from './HostStreetControls';
 import { HostSettlementControls } from './HostSettlementControls';
 
@@ -28,6 +30,8 @@ export function ActiveTable({
   pending: boolean;
 }) {
   const [cardsHidden, setCardsHidden] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [chipsOpen, setChipsOpen] = useState(false);
 
   const game = room.game;
   if (!game) return null;
@@ -61,9 +65,30 @@ export function ActiveTable({
                 ? 'Sessão encerrada'
                 : 'Reconectando à rede local…'}
           </span>
-          <button className="text-button sync-btn" onClick={sync} disabled={disabled}>
-            Sincronizar
-          </button>
+          <div className="active-header-actions">
+            <button
+              type="button"
+              className="header-action-pill"
+              onClick={() => setInviteOpen(true)}
+              data-testid="active-invite-btn"
+            >
+              QR / Convite
+            </button>
+            {isHost && (
+              <button
+                type="button"
+                className="header-action-pill header-action-gold"
+                onClick={() => setChipsOpen(true)}
+                disabled={disabled}
+                data-testid="active-manage-chips-btn"
+              >
+                Fichas
+              </button>
+            )}
+            <button type="button" className="text-button sync-btn" onClick={sync} disabled={disabled}>
+              Sincronizar
+            </button>
+          </div>
         </div>
       </header>
 
@@ -111,6 +136,7 @@ export function ActiveTable({
         command={command}
         pending={pending}
         disabled={disabled}
+        onOpenChipsManager={isHost ? () => setChipsOpen(true) : undefined}
       />
 
       {/* 7. Console de Apostas Mobile-First */}
@@ -123,6 +149,24 @@ export function ActiveTable({
         pending={pending}
         disabled={disabled}
       />
+
+      <InviteDialog
+        open={inviteOpen}
+        code={room.code}
+        onClose={() => setInviteOpen(false)}
+      />
+
+      {isHost && (
+        <HostChipsDialog
+          open={chipsOpen}
+          room={room}
+          game={game}
+          command={command}
+          pending={pending}
+          disabled={disabled}
+          onClose={() => setChipsOpen(false)}
+        />
+      )}
     </div>
   );
 }
